@@ -18,6 +18,7 @@ PM Studios가 운영하는 영미권 게임 커뮤니티 앱 **PANAX**의 SNS �
 ```
 index.html    전부 여기 있음 (CSS + HTML + JS 인라인, 2,789행)
 capture/      PANAX capture 크롬 확장 (별도 도구, 9장)
+assets/       공용 에셋 (panax-logo.svg — 원본 검은색, 쓰는 쪽에서 색 지정)
 CLAUDE.md     이 문서
 ```
 
@@ -39,11 +40,12 @@ CLAUDE.md     이 문서
 // ── FUN FACT ──                     Wikipedia + FF_SYSTEM 프롬프트
 // ── PANAX USERNAME POOL ──          가상 댓글용 닉네임 목록
 // ── STEAM ASSET GRABBER ──          steam* 함수 전체
+// ── WHAT'S BUZZING ──               buzz* 함수 전체
 // ── PANAX CAPTURE ──                pxcapOpen (확장에 창 열기 요청만)
 // ── INIT ──                         DOMContentLoaded 초기화
 ```
 
-HTML 쪽 탭 블록은 `<!-- ══ ... TAB ══ -->` 주석으로 나뉘어 있고, **탭 버튼에 보이는 순서와 같은 순서로** 놓여 있다(뉴스 → Fun Facts → 스팀 → 자막&표정 → 북마크 → 저장된 컨텐츠). 탭을 추가하면 이 순서를 유지한다.
+HTML 쪽 탭 블록은 `<!-- ══ ... TAB ══ -->` 주석으로 나뉘어 있고, **탭 버튼에 보이는 순서와 같은 순서로** 놓여 있다(뉴스 → Fun Facts → 스팀 → What's Buzzing → 자막&표정 → 북마크 → 저장된 컨텐츠). 탭을 추가하면 이 순서를 유지한다.
 
 SRT와 Ledy 기능에는 구간 주석 대신 접두사가 있다. `srt*` / `ledy*` 로 grep한다. 기능별 접두사(`srt-` / `ledy-` / `steam-`)로 전역 이름을 격리하는 방식이 이미 자리잡혀 있어서, 새 기능도 같은 방식이면 충돌 걱정이 없다.
 
@@ -53,13 +55,14 @@ SRT와 Ledy 기능에는 구간 주석 대신 접두사가 있다. `srt*` / `led
 
 ## 2. 기능 지도
 
-탭은 6개다. **"컨텐츠 생성"은 탭이 아니다.** 뉴스 탭 오른쪽 패널과 북마크 탭 양쪽에서 실행되는 기능이다.
+탭은 7개다. **"컨텐츠 생성"은 탭이 아니다.** 뉴스 탭 오른쪽 패널과 북마크 탭 양쪽에서 실행되는 기능이다.
 
 | 탭 | 하는 일 | 외부 의존 |
 |---|---|---|
 | 📰 뉴스 피드 | RSS 수집 → Claude가 분류·번역 → 카테고리별 카드. 오른쪽 패널에서 컨텐츠 생성 | RSS 프록시 3단 폴백, Claude API |
 | 💡 Fun Facts | Wikipedia 문서 → 흥미로운 사실 3개 추출 (게임 검색 / 랜덤) | Wikipedia API(무료), Claude API |
 | 🎮 스팀 에셋 가져오기 | Steam 상점 영상을 무손실로 받기 위한 yt-dlp 명령어 생성 | CORS 프록시 3단 폴백 |
+| 🔥 What's Buzzing | PANAX 트렌딩 Top 20 → 이미지(PNG / 피그마용 SVG) | 없음(JSON 수동 붙여넣기), 커버 CDN |
 | 📝 자막 & 표정 생성 | 음원 + 대본 → SRT / Ledy 표정 MOV용 `.bat` | ElevenLabs Forced Alignment, Claude API |
 | 🔖 북마크 | 저장한 기사·Fun Fact 목록 (전체/뉴스/상식 필터). 여기서도 컨텐츠 생성 | 없음 |
 | 📦 저장된 컨텐츠 | 생성한 컨텐츠 보관·열람. 백업 내보내기/복원도 여기 | 없음 |
@@ -67,6 +70,9 @@ SRT와 Ledy 기능에는 구간 주석 대신 접두사가 있다. `srt*` / `led
 컨텐츠 생성은 Sammy(커뮤니티 앵글) / Ledy(산업 앵글) 두 페르소나로 영어·한국어 본문과 가상 커뮤니티 댓글을 만든다. Claude 모델은 `callClaude()` 안에 `claude-sonnet-4-6`으로 지정돼 있다.
 
 **Steam Asset Grabber** — Steam 링크를 넣으면 yt-dlp 명령어가 나오고, 그걸 PowerShell에 붙여넣는다. Steam API를 쓰지 않고 공개 `appdetails` 엔드포인트를 CORS 프록시로 읽는다. 프록시가 깨지면 JSON 직접 붙여넣기 칸이 열리고 JSON만 표시된 페이지가 뜬다 — 설계된 폴백이지 버그가 아니다.
+
+**What's Buzzing** — panaxgames.com 트렌딩 화면을 같은 레이아웃으로 이미지화. 상단 `<` 대신 왼쪽 제목(48) / 날짜(24)는 제목과 같은 베이스라인에 두고 가장 오른쪽 열의 가운데에 맞춤. 로고는 그리드 아래 가운데(높이 56, `#84B6C7` 불투명 — 사용자 지정). 로고가 위 가운데에 있으면 제목이 36을 넘을 때 겹쳐서 아래로 내렸다. 게임명은 뺐다 — 레터박스식으로 커버들이 한 덩어리로 보이게 하려고, 가로·세로 간격 14 동일, 커버 162×216(3:4), 좌우 여백 58, 헤더+그리드+로고를 세로 가운데 정렬(사방 여백 약 58). 순위 배지는 사이트 크기 그대로 — 논의를 끌어내는 핵심이라 줄이지 않는다. 캔버스 982×1228(≈4:5), PNG는 1.5배(커버 원본 264px를 다 쓰는 배율). SVG 문자열 하나(`buzzBuildSvg`)가 미리보기·PNG·피그마 복사를 다 만든다. 커버·로고는 SVG 안에 인라인(data URL / path) — 이미지로 그린 SVG와 피그마 붙여넣기 둘 다 외부 URL을 안 읽는다. 폰트는 PC에 설치된 Pretendard / Be Vietnam Pro를 쓴다(웹폰트 임베드 안 함, 피그마도 어차피 설치 폰트를 찾음).
+데이터는 사용자가 API 주소를 새 탭으로 열어 복사·붙여넣기한다. panaxgames.com이 github.io에 CORS를 안 열어주기 때문이고, 프록시·북마클릿·확장은 우회라서 쓰지 않기로 했다. (실측: PANAX 서버가 `localhost` 출처에는 CORS를 허용한다 — 개발용 설정으로 보이며 라이브(github.io)와 다르므로 기대지 않는다.)
 
 **자막 & 표정 생성** — ElevenLabs 키 + 음원 + 영어 대본(셋은 두 기능이 공유) → SRT 생성 → 표정 생성 순서. 표정 쪽이 SRT 결과(`srtLastBlocks`)를 재사용하므로 SRT를 먼저 만들어야 버튼이 활성화된다.
 

@@ -440,6 +440,7 @@ header{background:var(--surface);border-bottom:2px solid var(--border);padding:0
     <button class="mtab on" onclick="switchTab('news',this)">📰 뉴스 피드</button>
     <button class="mtab" onclick="switchTab('funfact',this)">💡 Fun Facts</button>
     <button class="mtab" onclick="switchTab('steam',this)">🎮 스팀 에셋 가져오기</button>
+    <button class="mtab" onclick="switchTab('buzz',this)">🔥 What's Buzzing</button>
     <button class="mtab" onclick="switchTab('srt',this)">📝 자막&amp;표정 생성</button>
   </div>
   <div style="display:flex;">
@@ -572,6 +573,22 @@ header{background:var(--surface);border-bottom:2px solid var(--border);padding:0
 
       <!-- Results -->
       <div id="steam-out"></div>
+    </div>
+  </div>
+
+  <!-- ══ WHAT'S BUZZING TAB ══ -->
+  <div id="tab-buzz" style="display:none;">
+    <div class="steam-section">
+      <div class="sec-title" style="margin-bottom:16px;">🔥 <b>What's Buzzing</b> <span style="font-size:11px;font-weight:400;color:var(--dim);margin-left:6px;">PANAX 트렌딩 Top 20 → 이미지</span></div>
+      <div class="steam-fallback" style="margin-top:0;">
+        <div class="steam-fallback-hint">① <a href="https://panaxgames.com/discover/trending-now?page=1&amp;page_size=20" target="_blank" rel="noopener">PANAX에서 열기 ↗</a> → ② 열린 탭에서 <b>Ctrl+A</b> → <b>Ctrl+C</b> → ③ 아래 칸에 <b>Ctrl+V</b></div>
+        <textarea class="steam-json" id="buzz-json" placeholder='{"next":...,"results":[{"game":{...},"rank":1,"previous_rank":1}, ...]}' oninput="buzzParse()"></textarea>
+        <button class="btn btn-primary" id="buzz-gen-btn" onclick="buzzGenerate()" disabled>✨ 생성</button>
+        <button class="btn" id="buzz-png-btn" onclick="buzzDownloadPng()" disabled>⬇ PNG</button>
+        <button class="btn" id="buzz-svg-btn" onclick="buzzCopySvg(this)" disabled>📋 피그마용 복사</button>
+      </div>
+      <div class="steam-status" id="buzz-status"></div>
+      <div id="buzz-preview" style="margin-top:12px;max-width:982px;"></div>
     </div>
   </div>
 
@@ -3211,6 +3228,157 @@ function srtInitKeyField() {
   if (k) k.addEventListener('input', srtCheckReady);
   srtInitKey();
   srtCheckReady();
+}
+
+// ── WHAT'S BUZZING ──
+// panaxgames.com sends no CORS header, so the board can't fetch the ranking itself: the user opens
+// the API in a tab and pastes the JSON (same idea as the Steam fallback). One SVG string feeds the
+// preview, the PNG and the Figma copy. Fonts are the PC's installed Pretendard / Be Vietnam Pro
+// (Figma needs them installed anyway). Covers are inlined as data URLs: an SVG drawn as an image
+// and a pasted SVG in Figma both ignore external URLs. Cover CDN allows CORS (*).
+// Layout: covers form one block (no game names, same gap both ways, 3:4 like the source 264×352),
+// header band (title / date) above it, logo centered below it, the whole stack centered vertically
+// on the 4:5 canvas (comes out ~58px on every side). Badge = site size.
+const BUZZ_W = 982, BUZZ_H = 1228, BUZZ_MX = 58, BUZZ_COL = 162, BUZZ_COVER_H = 216, BUZZ_GAP = 14,
+      BUZZ_BAND = 72, BUZZ_BAND_GAP = 40, BUZZ_LOGO_H = 56, BUZZ_PNG_SCALE = 1.5;
+const BUZZ_GRID_H = 4 * BUZZ_COVER_H + 3 * BUZZ_GAP;
+const BUZZ_TOP = (BUZZ_H - BUZZ_BAND - BUZZ_BAND_GAP - BUZZ_GRID_H - BUZZ_BAND_GAP - BUZZ_LOGO_H) / 2;
+const BUZZ_F_TITLE = { css: "700 48px 'Be Vietnam Pro'", family: 'Be Vietnam Pro', weight: 700, size: 48 };
+const BUZZ_F_DATE = { css: "700 24px 'Be Vietnam Pro'", family: 'Be Vietnam Pro', weight: 700, size: 24 };
+const BUZZ_F_RANK = { css: "700 18px Pretendard", family: 'Pretendard', weight: 700, size: 18 };
+let buzzItems = null, buzzSvg = '', buzzLogo = null;
+
+function buzzSetStatus(msg, cls){
+  const el = document.getElementById('buzz-status');
+  el.textContent = msg || '';
+  el.className = 'steam-status' + (cls ? ' ' + cls : '');
+}
+
+function buzzParse(){
+  buzzItems = null;
+  document.getElementById('buzz-gen-btn').disabled = true;
+  const raw = document.getElementById('buzz-json').value.trim();
+  if (!raw){ buzzSetStatus(''); return; }
+  try {
+    const r = JSON.parse(raw).results;
+    if (!Array.isArray(r) || !r.length) throw new Error('results 없음');
+    buzzItems = r.slice(0, 20).map(x => ({ rank: x.rank, prev: x.previous_rank, name: x.game.name, cover: x.game.cover_image_url }));
+    document.getElementById('buzz-gen-btn').disabled = false;
+    buzzSetStatus(buzzItems.length + '개 불러옴. 생성을 누르세요.', 'ok');
+  } catch(e){ buzzSetStatus('JSON 형식 오류: ' + e.message, 'err'); }
+}
+
+const buzzCtx = document.createElement('canvas').getContext('2d');
+function buzzWidth(text, f){ buzzCtx.font = f.css; return buzzCtx.measureText(text).width; }
+// Baseline that centers the font's line box inside [top, top+lh], like CSS line-height does.
+function buzzBaseline(top, lh, f){
+  buzzCtx.font = f.css;
+  const m = buzzCtx.measureText('Hg');
+  return top + (lh - m.fontBoundingBoxAscent - m.fontBoundingBoxDescent) / 2 + m.fontBoundingBoxAscent;
+}
+function buzzEsc(s){ return String(s).replace(/[&<>"]/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c])); }
+const buzzN = v => +v.toFixed(2);
+function buzzText(x, y, text, f){
+  return `<text x="${buzzN(x)}" y="${buzzN(y)}" font-family="${f.family}" font-weight="${f.weight}" font-size="${f.size}" fill="#FFFFFF">${buzzEsc(text)}</text>`;
+}
+
+async function buzzDataUrl(url){
+  const res = await fetch(url);
+  if (!res.ok) throw new Error('HTTP ' + res.status);
+  const blob = await res.blob();
+  return new Promise((ok, no) => { const r = new FileReader(); r.onload = () => ok(r.result); r.onerror = no; r.readAsDataURL(blob); });
+}
+async function buzzLoadLogo(){
+  if (buzzLogo) return buzzLogo;
+  const doc = new DOMParser().parseFromString(await (await fetch('assets/panax-logo.svg')).text(), 'image/svg+xml');
+  const vb = doc.documentElement.getAttribute('viewBox').split(/\s+/).map(Number);
+  buzzLogo = { w: vb[2], h: vb[3], paths: [...doc.querySelectorAll('path')].map(p => p.getAttribute('d')) };
+  return buzzLogo;
+}
+
+function buzzBuildSvg(items, covers, logo){
+  const out = [];
+  // Header: title left, date right; logo (#84B6C7, solid) centered under the grid
+  const date = new Date().toLocaleDateString('en-US', { month: 'short', day: 'numeric', year: 'numeric' });
+  const ls = BUZZ_LOGO_H / logo.h, lw = logo.w * ls, tb = buzzBaseline(BUZZ_TOP, BUZZ_BAND, BUZZ_F_TITLE);
+  out.push(`<g id="header">`,
+    `<g id="title">${buzzText(BUZZ_MX, tb, "What's Buzzing?", BUZZ_F_TITLE)}</g>`,
+    // Date sits on the title's baseline, centered over the rightmost column
+    `<g id="date">${buzzText(BUZZ_W - BUZZ_MX - (BUZZ_COL + buzzWidth(date, BUZZ_F_DATE)) / 2, tb, date, BUZZ_F_DATE)}</g>`,
+    `</g>`,
+    `<g id="logo" transform="translate(${buzzN((BUZZ_W - lw) / 2)} ${BUZZ_TOP + BUZZ_BAND + BUZZ_BAND_GAP + BUZZ_GRID_H + BUZZ_BAND_GAP}) scale(${buzzN(ls * 1000) / 1000})">`,
+    ...logo.paths.map(d => `<path d="${d}" fill="#84B6C7"/>`), `</g>`);
+  const defs = [];
+  items.forEach((it, i) => {
+    const id = String(i + 1).padStart(2, '0');
+    const x = BUZZ_MX + (i % 5) * (BUZZ_COL + BUZZ_GAP);
+    const y = BUZZ_TOP + BUZZ_BAND + BUZZ_BAND_GAP + Math.floor(i / 5) * (BUZZ_COVER_H + BUZZ_GAP);
+    defs.push(`<clipPath id="buzz-clip-${id}"><rect x="${x}" y="${y}" width="${BUZZ_COL}" height="${BUZZ_COVER_H}" rx="8"/></clipPath>`);
+    const cover = covers[i]
+      ? `<image href="${covers[i]}" x="${x}" y="${y}" width="${BUZZ_COL}" height="${BUZZ_COVER_H}" preserveAspectRatio="xMidYMid slice"/>`
+      : `<rect x="${x}" y="${y}" width="${BUZZ_COL}" height="${BUZZ_COVER_H}" fill="#333333"/>`;
+    // Rank badge: 6/6 from cover corner, padding 4/6, gap 4, number min-width 16, arrow 14px (viewBox 12)
+    const num = String(it.rank), nw = Math.max(16, buzzWidth(num, BUZZ_F_RANK));
+    const dir = it.prev == null || it.prev === it.rank ? 0 : (it.rank < it.prev ? 1 : -1);
+    const bx = x + 6, by = y + 6, bw = 6 + nw + (dir ? 4 + 14 : 0) + 6;
+    const arrow = !dir ? '' : `<path transform="translate(${buzzN(bx + 6 + nw + 4)} ${by + 4 + 4}) scale(${buzzN(14 / 12)})" d="${dir > 0 ? 'M6 2L10 8H2L6 2Z' : 'M6 10L2 4H10L6 10Z'}" fill="${dir > 0 ? '#1CDB9F' : '#979797'}"/>`;
+    out.push(`<g id="item-${id}">`,
+      `<g id="cover-${id}" clip-path="url(#buzz-clip-${id})">${cover}</g>`,
+      `<rect x="${x + 0.5}" y="${y + 0.5}" width="${BUZZ_COL - 1}" height="${BUZZ_COVER_H - 1}" rx="7.5" fill="none" stroke="#FFFFFF" stroke-opacity="0.1"/>`,
+      `<g id="rank-${id}">`,
+      `<rect x="${bx}" y="${by}" width="${buzzN(bw)}" height="30" rx="6" fill="#000000" fill-opacity="0.7"/>`,
+      buzzText(bx + 6 + (nw - buzzWidth(num, BUZZ_F_RANK)) / 2, buzzBaseline(by + 4, 22, BUZZ_F_RANK), num, BUZZ_F_RANK),
+      arrow, `</g>`,
+      `</g>`);
+  });
+  return `<svg xmlns="http://www.w3.org/2000/svg" width="${BUZZ_W}" height="${BUZZ_H}" viewBox="0 0 ${BUZZ_W} ${BUZZ_H}">`
+    + `<defs>${defs.join('')}</defs><rect id="background" width="${BUZZ_W}" height="${BUZZ_H}" fill="#191919"/>`
+    + out.join('') + `</svg>`;
+}
+
+async function buzzGenerate(){
+  if (!buzzItems) return;
+  const btn = document.getElementById('buzz-gen-btn');
+  btn.disabled = true;
+  buzzSetStatus('커버 받는 중...', 'load');
+  try {
+    // A failed cover becomes a gray box rather than failing the whole image
+    const [logo, covers] = await Promise.all([buzzLoadLogo(), Promise.all(buzzItems.map(it => it.cover ? buzzDataUrl(it.cover).catch(() => null) : null))]);
+    buzzSvg = buzzBuildSvg(buzzItems, covers, logo);
+    document.getElementById('buzz-preview').innerHTML = buzzSvg.replace('<svg ', '<svg style="width:100%;height:auto;display:block;border-radius:8px;" ');
+    document.getElementById('buzz-png-btn').disabled = false;
+    document.getElementById('buzz-svg-btn').disabled = false;
+    const miss = covers.filter(c => !c).length;
+    buzzSetStatus(miss ? `생성 완료. 커버 ${miss}개를 못 받아 회색으로 채웠어요.` : '생성 완료.', miss ? 'err' : 'ok');
+  } catch(e){ buzzSetStatus('생성 실패: ' + e.message, 'err'); }
+  finally { btn.disabled = false; }
+}
+
+function buzzFileName(ext){
+  const d = new Date(), p = n => String(n).padStart(2, '0');
+  return `whats_buzzing_${String(d.getFullYear()).slice(2)}${p(d.getMonth() + 1)}${p(d.getDate())}.${ext}`;
+}
+
+async function buzzDownloadPng(){
+  const img = new Image();
+  img.src = URL.createObjectURL(new Blob([buzzSvg], { type: 'image/svg+xml' }));
+  await img.decode();
+  const c = document.createElement('canvas');
+  c.width = Math.round(BUZZ_W * BUZZ_PNG_SCALE); c.height = Math.round(BUZZ_H * BUZZ_PNG_SCALE);
+  c.getContext('2d').drawImage(img, 0, 0, c.width, c.height);
+  URL.revokeObjectURL(img.src);
+  c.toBlob(b => {
+    const a = document.createElement('a');
+    a.href = URL.createObjectURL(b); a.download = buzzFileName('png'); a.click();
+    setTimeout(() => URL.revokeObjectURL(a.href), 1000);
+  }, 'image/png');
+}
+
+async function buzzCopySvg(btn){
+  try { await navigator.clipboard.writeText(buzzSvg); }
+  catch(e){ buzzSetStatus('복사 실패: ' + e.message, 'err'); return; }
+  const t = btn.textContent; btn.textContent = '✓ 복사됨 — 피그마에서 Ctrl+V';
+  setTimeout(() => btn.textContent = t, 2000);
 }
 
 // ── PANAX CAPTURE ──
