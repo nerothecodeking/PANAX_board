@@ -440,7 +440,7 @@ header{background:var(--surface);border-bottom:2px solid var(--border);padding:0
     <button class="mtab on" onclick="switchTab('news',this)">📰 뉴스 피드</button>
     <button class="mtab" onclick="switchTab('funfact',this)">💡 Fun Facts</button>
     <button class="mtab" onclick="switchTab('steam',this)">🎮 스팀 에셋 가져오기</button>
-    <button class="mtab" onclick="switchTab('buzz',this)">🔥 What's Buzzing</button>
+    <button class="mtab" onclick="switchTab('panax',this)">📥 PANAX 가져오기</button>
     <button class="mtab" onclick="switchTab('srt',this)">📝 자막&amp;표정 생성</button>
   </div>
   <div style="display:flex;">
@@ -576,19 +576,28 @@ header{background:var(--surface);border-bottom:2px solid var(--border);padding:0
     </div>
   </div>
 
-  <!-- ══ WHAT'S BUZZING TAB ══ -->
-  <div id="tab-buzz" style="display:none;">
+  <!-- ══ PANAX IMPORT TAB ══ -->
+  <div id="tab-panax" style="display:none;">
     <div class="steam-section">
-      <div class="sec-title" style="margin-bottom:16px;">🔥 <b>What's Buzzing</b> <span style="font-size:11px;font-weight:400;color:var(--dim);margin-left:6px;">PANAX 트렌딩 Top 20 → 이미지</span></div>
+      <div class="sec-title" style="margin-bottom:16px;">📥 <b>PANAX 가져오기</b> <span style="font-size:11px;font-weight:400;color:var(--dim);margin-left:6px;">PANAX 데이터 → SNS 이미지</span></div>
+
+      <!-- What's Buzzing: one box per capture item — controls left, image right -->
       <div class="steam-fallback" style="margin-top:0;">
-        <div class="steam-fallback-hint">① <a href="https://panaxgames.com/discover/trending-now?page=1&amp;page_size=20" target="_blank" rel="noopener">PANAX에서 열기 ↗</a> → ② 열린 탭에서 <b>Ctrl+A</b> → <b>Ctrl+C</b> → ③ 아래 칸에 <b>Ctrl+V</b></div>
-        <textarea class="steam-json" id="buzz-json" placeholder='{"next":...,"results":[{"game":{...},"rank":1,"previous_rank":1}, ...]}' oninput="buzzParse()"></textarea>
-        <button class="btn btn-primary" id="buzz-gen-btn" onclick="buzzGenerate()" disabled>✨ 생성</button>
-        <button class="btn" id="buzz-png-btn" onclick="buzzDownloadPng()" disabled>⬇ PNG</button>
-        <button class="btn" id="buzz-svg-btn" onclick="buzzCopySvg(this)" disabled>📋 피그마용 복사</button>
+        <div class="srt-col-head">🔥 What's Buzzing <span style="font-size:11px;font-weight:400;color:var(--dim);">트렌딩 Top 20</span></div>
+        <div class="srt-split">
+          <div class="srt-split-col">
+            <div class="steam-fallback-hint">① <a href="https://panaxgames.com/discover/trending-now?page=1&amp;page_size=20" target="_blank" rel="noopener">PANAX에서 열기 ↗</a> → ② 열린 탭에서 <b>Ctrl+A</b> → <b>Ctrl+C</b> → ③ 아래 칸에 <b>Ctrl+V</b></div>
+            <textarea class="steam-json" id="buzz-json" style="min-height:280px;" placeholder='{"next":...,"results":[{"game":{...},"rank":1,"previous_rank":1}, ...]}' oninput="buzzParse()"></textarea>
+            <button class="btn btn-primary" id="buzz-gen-btn" onclick="buzzGenerate()" disabled>✨ 생성</button>
+            <button class="btn" id="buzz-png-btn" onclick="buzzDownloadPng()" disabled>⬇ PNG</button>
+            <button class="btn" id="buzz-svg-btn" onclick="buzzCopySvg(this)" disabled>📋 피그마용 복사</button>
+            <div class="steam-status" id="buzz-status"></div>
+          </div>
+          <div class="srt-split-col">
+            <div id="buzz-preview" style="height:520px;aspect-ratio:982/1228;max-width:100%;margin:0 auto;border:2px dashed var(--border2);border-radius:10px;display:flex;align-items:center;justify-content:center;color:var(--dim);font-size:13px;">생성하면 여기에 이미지가 나와요</div>
+          </div>
+        </div>
       </div>
-      <div class="steam-status" id="buzz-status"></div>
-      <div id="buzz-preview" style="margin-top:12px;max-width:982px;"></div>
     </div>
   </div>
 
@@ -3345,7 +3354,9 @@ async function buzzGenerate(){
     // A failed cover becomes a gray box rather than failing the whole image
     const [logo, covers] = await Promise.all([buzzLoadLogo(), Promise.all(buzzItems.map(it => it.cover ? buzzDataUrl(it.cover).catch(() => null) : null))]);
     buzzSvg = buzzBuildSvg(buzzItems, covers, logo);
-    document.getElementById('buzz-preview').innerHTML = buzzSvg.replace('<svg ', '<svg style="width:100%;height:auto;display:block;border-radius:8px;" ');
+    const pv = document.getElementById('buzz-preview');
+    pv.style.border = 'none';
+    pv.innerHTML = buzzSvg.replace('<svg ', '<svg style="width:100%;height:100%;display:block;" ');
     document.getElementById('buzz-png-btn').disabled = false;
     document.getElementById('buzz-svg-btn').disabled = false;
     const miss = covers.filter(c => !c).length;
